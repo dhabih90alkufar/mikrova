@@ -1,15 +1,5 @@
 
 # -*- coding: utf-8 -*-
-"""
-بوت مجلة ريحانة الإسلامية
-
-متغيرات Railway المطلوبة:
-TELEGRAM_TOKEN
-GROQ_API_KEY
-
-متغير اختياري:
-DISCUSSION_GROUP_ID
-"""
 
 import os
 import re
@@ -24,10 +14,12 @@ from zoneinfo import ZoneInfo
 import requests
 from hijridate import Gregorian
 
+
 # ================= الإعدادات =================
 
 CHANNEL_ID = "@b_water90au"
 CHANNEL_URL = "https://t.me/b_water90au"
+
 DISCUSSION_GROUP_ID = os.getenv("DISCUSSION_GROUP_ID", "").strip()
 
 GROQ_MODEL = "openai/gpt-oss-120b"
@@ -41,9 +33,10 @@ SCHEDULE = {
 }
 
 CHANNEL_FOOTER = (
-    f'<a href="{CHANNEL_URL}">•قناة رَيْحَانَةُ المَغْرِبِ الأَوْسَطِ•</a>'
+    f'<a href="{CHANNEL_URL}">•قناة رَيْحَانَۃُ المَغْࢪِبِ الأَوْسَطِ•</a>'
 )
-MEMORIAL_FOOTER = "•صدقة جارية لأمي أم حمزة وعقيدة غ ـفر الله لها• 🖤"
+
+MEMORIAL_FOOTER = "•صدقۃ جاࢪيۃ لأمي أم حمزة وعقيدة ؏࣪ ـفر اللّٰـہ لها• 🖤"
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 TELEGRAM_API = "https://api.telegram.org/bot{}/{}"
@@ -55,12 +48,14 @@ MAX_HISTORY_ITEMS = 250
 MAX_ATTEMPTS = 3
 REQUEST_TIMEOUT = 45
 
+
 # ================= السجلات =================
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
+
 log = logging.getLogger("rayhana")
 
 
@@ -72,17 +67,33 @@ def now_local():
 
 def get_hijri_date():
     today = now_local().date()
+
     hijri = Gregorian(
-        today.year, today.month, today.day
+        today.year,
+        today.month,
+        today.day
     ).to_hijri()
 
     months = [
-        "محرم", "صفر", "ربيع الأول", "ربيع الآخر",
-        "جمادى الأولى", "جمادى الآخرة", "رجب", "شعبان",
-        "رمضان", "شوال", "ذو القعدة", "ذو الحجة",
+        "محرم",
+        "صفر",
+        "ربيع الأول",
+        "ربيع الآخر",
+        "جمادى الأولى",
+        "جمادى الآخرة",
+        "رجب",
+        "شعبان",
+        "رمضان",
+        "شوال",
+        "ذو القعدة",
+        "ذو الحجة",
     ]
 
-    return f"{hijri.day} {months[hijri.month - 1]} {hijri.year} هـ"
+    return (
+        f"{hijri.day} "
+        f"{months[hijri.month - 1]} "
+        f"{hijri.year} هـ"
+    )
 
 
 # ================= سجل المنشورات =================
@@ -100,6 +111,7 @@ def load_history():
 
         data.setdefault("items", [])
         data.setdefault("runs", [])
+
         return data
 
     except Exception:
@@ -109,10 +121,17 @@ def load_history():
 
 def save_history(history):
     os.makedirs(DATA_DIR, exist_ok=True)
+
     temp_file = HISTORY_FILE + ".tmp"
 
     with open(temp_file, "w", encoding="utf-8") as f:
-        json.dump(history, f, ensure_ascii=False, indent=2)
+        json.dump(
+            history,
+            f,
+            ensure_ascii=False,
+            indent=2
+        )
+
         f.flush()
         os.fsync(f.fileno())
 
@@ -122,7 +141,13 @@ def save_history(history):
 def normalize_text(value):
     value = re.sub(r"<[^>]+>", " ", str(value or ""))
     value = re.sub(r"[ًٌٍَُِّْـ]", "", value)
-    value = re.sub(r"[^\w\s]", " ", value, flags=re.UNICODE)
+    value = re.sub(
+        r"[^\w\s]",
+        " ",
+        value,
+        flags=re.UNICODE
+    )
+
     return " ".join(value.lower().split())
 
 
@@ -143,11 +168,18 @@ def similarity(a, b):
 
 
 def is_duplicate(post, history):
-    candidate = f"{post.get('title', '')} {post.get('body', '')}"
+    candidate = (
+        f"{post.get('title', '')} "
+        f"{post.get('body', '')}"
+    )
+
     candidate_hash = text_hash(candidate)
 
     for item in history.get("items", [])[-MAX_HISTORY_ITEMS:]:
-        old = f"{item.get('title', '')} {item.get('body', '')}"
+        old = (
+            f"{item.get('title', '')} "
+            f"{item.get('body', '')}"
+        )
 
         if (
             candidate_hash == item.get("hash")
@@ -162,10 +194,13 @@ def is_duplicate(post, history):
 
 def telegram_request(method, payload):
     token = os.environ["TELEGRAM_TOKEN"].strip()
+
     url = TELEGRAM_API.format(token, method)
 
     response = requests.post(
-        url, json=payload, timeout=REQUEST_TIMEOUT
+        url,
+        json=payload,
+        timeout=REQUEST_TIMEOUT
     )
 
     try:
@@ -174,8 +209,15 @@ def telegram_request(method, payload):
         data = {"description": response.text}
 
     if not response.ok or not data.get("ok", False):
-        description = data.get("description", response.text)
-        error_code = data.get("error_code", response.status_code)
+        description = data.get(
+            "description",
+            response.text
+        )
+
+        error_code = data.get(
+            "error_code",
+            response.status_code
+        )
 
         raise RuntimeError(
             f"Telegram {method} رفض الطلب: "
@@ -189,6 +231,7 @@ def telegram_request(method, payload):
 
 def check_telegram():
     result = telegram_request("getMe", {})
+
     log.info(
         "اتصل البوت بنجاح: @%s",
         result.get("username", "unknown")
@@ -197,7 +240,11 @@ def check_telegram():
 
 # ================= Groq =================
 
-def groq_request(messages, max_tokens=2200, temperature=0.75):
+def groq_request(
+    messages,
+    max_tokens=2200,
+    temperature=0.75
+):
     api_key = os.environ["GROQ_API_KEY"].strip()
 
     headers = {
@@ -216,17 +263,26 @@ def groq_request(messages, max_tokens=2200, temperature=0.75):
         GROQ_URL,
         headers=headers,
         json=payload,
-        timeout=REQUEST_TIMEOUT,
+        timeout=REQUEST_TIMEOUT
     )
 
     try:
         data = response.json()
     except ValueError:
-        data = {"error": {"message": response.text}}
+        data = {
+            "error": {
+                "message": response.text
+            }
+        }
 
     if not response.ok:
         error = data.get("error", {})
-        message = error.get("message", response.text)
+
+        message = error.get(
+            "message",
+            response.text
+        )
+
         kind = error.get("type", "unknown")
 
         raise RuntimeError(
@@ -236,6 +292,7 @@ def groq_request(messages, max_tokens=2200, temperature=0.75):
 
     try:
         return data["choices"][0]["message"]["content"].strip()
+
     except (KeyError, IndexError, TypeError):
         raise RuntimeError(
             f"استجابة Groq غير متوقعة: {str(data)[:1200]}"
@@ -246,7 +303,8 @@ def recent_context(history):
     items = history.get("items", [])[-25:]
 
     return "\n".join(
-        f"- {x.get('title', '')}: {x.get('body', '')[:180]}"
+        f"- {x.get('title', '')}: "
+        f"{x.get('body', '')[:180]}"
         for x in items
     ) or "لا توجد منشورات سابقة."
 
@@ -257,31 +315,66 @@ def generate_post(category, history):
 
     system_prompt = """
 أنتِ محررة مجلة إسلامية عربية اسمها ريحانة.
-اكتبي بالعربية الفصحى الواضحة وبأسلوب إيماني هادئ ودافئ ومباشر.
-أنشئي منشورًا أصليًا متوسط الطول من 120 إلى 200 كلمة.
-ابدئي بعنوان قصير واضح في السطر الأول، ثم متن المنشور.
+
+اكتبي بالعربية الفصحى الواضحة،
+وبأسلوب إيماني هادئ ودافئ ومباشر.
+
+أنشئي منشورًا أصليًا من 120 إلى 200 كلمة.
+
+ابدئي بعنوان قصير واضح في السطر الأول،
+ثم متن المنشور.
+
 لا تكتبي اسم القناة أو رابطها أو عبارة الصدقة الجارية.
-لا تستخدمي الهاشتاغات أو عبارة: إليك منشورًا.
+لا تستخدمي الهاشتاغات.
+لا تكتبي عبارة: إليك منشورًا.
 
 الأمانة العلمية واجبة:
+
 لا تختلقي آية أو حديثًا أو قول عالم أو نسبة.
+
 إذا أوردت آية فاذكري اسم السورة ورقم الآية عند التثبت.
-إذا أوردت حديثًا فلا تذكريه إلا إذا تأكدت من لفظه ومصدره ودرجته.
-إذا لم تتأكدي من نص أو نسبة، اكتبي معنى تربويًا عامًا بلا نسبة.
 
-أعيدي النتيجة بصيغة JSON فقط، دون أسوار markdown،
-بالمفاتيح:
-title, body, source, poll_question, poll_options
+إذا أوردت حديثًا فلا تذكريه إلا إذا تأكدت من لفظه
+ومصدره ودرجته.
 
-اجعلي source نصًا قصيرًا أو فارغًا.
+إذا لم تتأكدي من نص أو نسبة،
+اكتبي معنى تربويًا عامًا بلا نسبة.
+
+المصدر مهم جدًا:
+
+اجعلي حقل source مرجعًا مختصرًا ومنسقًا،
+مثل:
+صحيح البخاري (رقم الحديث)
+صحيح مسلم (رقم الحديث)
+سنن النسائي (رقم الحديث)
+تفسير ابن كثير (اسم السورة ورقم الآية)
+أو اسم الكتاب والجزء والصفحة عند توفرها.
+
+لا تختلقي رقم حديث أو اسم كتاب أو صفحة.
+لا تضعي مصدرًا لمجرد ملء الخانة.
+إذا لم يكن للمنشور مرجع محدد متحقق منه،
+اتركي source فارغًا.
+
+أعيدي النتيجة بصيغة JSON فقط،
+دون أسوار markdown.
+
+المفاتيح المطلوبة:
+title
+body
+source
+poll_question
+poll_options
+
 اجعلي poll_question سؤالًا مناسبًا للتفاعل أو فارغًا.
-اجعلي poll_options قائمة من خيارين إلى أربعة أو قائمة فارغة.
+واجعلي poll_options قائمة من خيارين إلى أربعة
+أو قائمة فارغة.
 """
 
     user_prompt = f"""
 موضوع المنشور: {category}
 
 هذه منشورات سابقة لتجنب التكرار:
+
 {recent_context(history)}
 
 اكتبي منشورًا جديدًا مختلفًا في الفكرة والصياغة.
@@ -289,37 +382,65 @@ title, body, source, poll_question, poll_options
 
     raw = groq_request(
         [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": user_prompt
+            },
         ],
-        max_tokens=2400,
+        max_tokens=2400
     )
 
-    raw = re.sub(r"^\s*```(?:json)?\s*", "", raw)
-    raw = re.sub(r"\s*```\s*$", "", raw)
+    raw = re.sub(
+        r"^\s*```(?:json)?\s*",
+        "",
+        raw
+    )
+
+    raw = re.sub(
+        r"\s*```\s*$",
+        "",
+        raw
+    )
 
     try:
         post = json.loads(raw)
+
     except json.JSONDecodeError:
         raise RuntimeError(
             f"Groq أعاد تنسيقًا غير صالح بدل JSON: {raw[:1000]}"
         )
 
     validate_post(post)
+
     return post
 
 
 def validate_post(post):
     if not isinstance(post, dict):
-        raise RuntimeError("صيغة المنشور ليست كائن JSON")
+        raise RuntimeError(
+            "صيغة المنشور ليست كائن JSON"
+        )
 
     for key in ("title", "body"):
-        if not isinstance(post.get(key), str) or not post[key].strip():
-            raise RuntimeError(f"المنشور يفتقد الحقل: {key}")
+        if (
+            not isinstance(post.get(key), str)
+            or not post[key].strip()
+        ):
+            raise RuntimeError(
+                f"المنشور يفتقد الحقل: {key}"
+            )
 
     post["title"] = post["title"].strip()
     post["body"] = post["body"].strip()
-    post["source"] = str(post.get("source") or "").strip()
+
+    post["source"] = str(
+        post.get("source") or ""
+    ).strip()
+
     post["poll_question"] = str(
         post.get("poll_question") or ""
     ).strip()
@@ -346,13 +467,16 @@ def validate_post(post):
     post["poll_options"] = options
 
 
-# ================= النشر في القناة =================
+# ================= تجهيز المنشور =================
 
-def publish_post(post):
-    date_line = f"📅 <b>{html.escape(get_hijri_date())}</b>"
+def build_message(post):
+
+    date_line = (
+        f"📅 <b>{html.escape(get_hijri_date())}</b>"
+    )
+
     title = html.escape(post["title"])
     body = html.escape(post["body"])
-    source = html.escape(post.get("source", ""))
 
     parts = [
         date_line,
@@ -360,15 +484,33 @@ def publish_post(post):
         body,
     ]
 
+    source = post.get("source", "").strip()
+
+    # المصدر داخل اقتباس تيليجرام
+
     if source:
-        parts.append(f"<i>المصدر: {source}</i>")
+        safe_source = html.escape(source)
 
-    parts.extend([
-        CHANNEL_FOOTER,
-        html.escape(MEMORIAL_FOOTER),
-    ])
+        parts.append(
+            f'<blockquote>📖 {safe_source}</blockquote>'
+        )
 
-    message = "\n\n".join(parts)
+    # تذييل القناة والصدقة
+
+    parts.append(CHANNEL_FOOTER)
+
+    parts.append(
+        html.escape(MEMORIAL_FOOTER)
+    )
+
+    return "\n\n".join(parts)
+
+
+# ================= النشر في القناة =================
+
+def publish_post(post):
+
+    message = build_message(post)
 
     telegram_request(
         "sendMessage",
@@ -377,12 +519,20 @@ def publish_post(post):
             "text": message,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
-        },
+        }
     )
 
-    log.info("تم نشر المنشور: %s", post["title"])
+    log.info(
+        "تم نشر المنشور: %s",
+        post["title"]
+    )
 
-    if post.get("poll_question") and post.get("poll_options"):
+    # نشر الاستطلاع إن وجد
+
+    if (
+        post.get("poll_question")
+        and post.get("poll_options")
+    ):
         try:
             telegram_request(
                 "sendPoll",
@@ -391,9 +541,12 @@ def publish_post(post):
                     "question": post["poll_question"][:300],
                     "options": post["poll_options"],
                     "is_anonymous": True,
-                },
+                }
             )
-            log.info("تم نشر استطلاع للمنشور")
+
+            log.info(
+                "تم نشر استطلاع للمنشور"
+            )
 
         except Exception:
             log.exception(
@@ -404,7 +557,10 @@ def publish_post(post):
 # ================= حفظ المنشورات =================
 
 def record_post(post, history, run_key):
-    combined = f"{post['title']} {post['body']}"
+
+    combined = (
+        f"{post['title']} {post['body']}"
+    )
 
     history.setdefault("items", []).append({
         "title": post["title"],
@@ -413,53 +569,74 @@ def record_post(post, history, run_key):
         "published_at": now_local().isoformat(),
     })
 
-    history["items"] = history["items"][-MAX_HISTORY_ITEMS:]
+    history["items"] = history["items"][
+        -MAX_HISTORY_ITEMS:
+    ]
 
     history.setdefault("runs", []).append(run_key)
+
     history["runs"] = history["runs"][-500:]
 
     save_history(history)
 
 
 def create_and_publish(category, run_key):
+
     history = load_history()
 
     if run_key in history.get("runs", []):
-        log.info("تم تنفيذ هذا الموعد سابقًا: %s", run_key)
+        log.info(
+            "تم تنفيذ هذا الموعد سابقًا: %s",
+            run_key
+        )
         return
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
+
         try:
-            post = generate_post(category, history)
+            post = generate_post(
+                category,
+                history
+            )
 
             if is_duplicate(post, history):
                 log.warning(
                     "المنشور مكرر؛ إعادة المحاولة %s/%s",
                     attempt,
-                    MAX_ATTEMPTS,
+                    MAX_ATTEMPTS
                 )
                 continue
 
             publish_post(post)
-            record_post(post, history, run_key)
+
+            record_post(
+                post,
+                history,
+                run_key
+            )
+
             return
 
         except Exception:
             log.exception(
                 "فشلت المحاولة %s من %s",
                 attempt,
-                MAX_ATTEMPTS,
+                MAX_ATTEMPTS
             )
 
             if attempt < MAX_ATTEMPTS:
                 time.sleep(5)
 
-    log.error("تعذر النشر للموعد: %s", run_key)
+    log.error(
+        "تعذر النشر للموعد: %s",
+        run_key
+    )
 
 
 # ================= تشغيل البوت والجدولة =================
 
 def main():
+
     if not os.environ.get("TELEGRAM_TOKEN", "").strip():
         raise RuntimeError(
             "متغير TELEGRAM_TOKEN غير موجود في Railway"
@@ -474,33 +651,57 @@ def main():
 
     log.info("القناة: %s", CHANNEL_ID)
     log.info("رابط القناة: %s", CHANNEL_URL)
-    log.info("مجموعة النقاشات: %s", DISCUSSION_GROUP_ID or "غير محددة")
+
+    log.info(
+        "مجموعة النقاشات: %s",
+        DISCUSSION_GROUP_ID or "غير محددة"
+    )
+
     log.info("نموذج Groq: %s", GROQ_MODEL)
     log.info("التوقيت: %s", TIMEZONE)
 
     check_telegram()
-    log.info("التاريخ الهجري: %s", get_hijri_date())
 
-    startup_key = now_local().strftime("%Y-%m-%d") + "_STARTUP"
+    log.info(
+        "التاريخ الهجري: %s",
+        get_hijri_date()
+    )
+
+    # منشور فوري عند التشغيل مرة واحدة في اليوم
+
+    startup_key = (
+        now_local().strftime("%Y-%m-%d")
+        + "_STARTUP"
+    )
 
     create_and_publish(
         "وقفة إيمانية افتتاحية متنوعة",
-        startup_key,
+        startup_key
     )
 
-    log.info("بدأ المجدول بتوقيت %s", TIMEZONE)
+    log.info(
+        "بدأ المجدول بتوقيت %s",
+        TIMEZONE
+    )
 
     last_checked_minute = None
 
     while True:
+
         current = now_local()
-        minute_key = current.strftime("%Y-%m-%d %H:%M")
+
+        minute_key = current.strftime(
+            "%Y-%m-%d %H:%M"
+        )
 
         if minute_key != last_checked_minute:
+
             last_checked_minute = minute_key
+
             clock = current.strftime("%H:%M")
 
             if clock in SCHEDULE:
+
                 run_key = (
                     current.strftime("%Y-%m-%d_")
                     + clock.replace(":", "")
@@ -508,13 +709,16 @@ def main():
 
                 create_and_publish(
                     SCHEDULE[clock],
-                    run_key,
+                    run_key
                 )
 
         time.sleep(5)
 
 
+# ================= نقطة البداية =================
+
 if __name__ == "__main__":
+
     try:
         main()
 
@@ -522,5 +726,7 @@ if __name__ == "__main__":
         log.info("تم إيقاف البوت")
 
     except Exception:
-        log.exception("توقف البوت بسبب خطأ غير معالج")
+        log.exception(
+            "توقف البوت بسبب خطأ غير معالج"
+        )
         raise
