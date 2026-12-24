@@ -2,9 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 بوت مجلة ريحانة الإسلامية
-متغيرات Railway المطلوبة فقط:
+
+متغيرات Railway المطلوبة:
 TELEGRAM_TOKEN
 GROQ_API_KEY
+
+متغير اختياري:
+DISCUSSION_GROUP_ID
 """
 
 import os
@@ -22,7 +26,10 @@ from hijridate import Gregorian
 
 # ================= الإعدادات =================
 
-CHANNEL_ID = "@Athar_Dz_Islamicc"
+CHANNEL_ID = "@b_water90au"
+CHANNEL_URL = "https://t.me/b_water90au"
+DISCUSSION_GROUP_ID = os.getenv("DISCUSSION_GROUP_ID", "").strip()
+
 GROQ_MODEL = "openai/gpt-oss-120b"
 TIMEZONE = "Africa/Algiers"
 
@@ -33,7 +40,6 @@ SCHEDULE = {
     "21:00": "وقفة إيمانية ومحاسبة النفس",
 }
 
-CHANNEL_URL = "https://t.me/Athar_Dz_Islamicc"
 CHANNEL_FOOTER = (
     f'<a href="{CHANNEL_URL}">•قناة رَيْحَانَةُ المَغْرِبِ الأَوْسَطِ•</a>'
 )
@@ -376,7 +382,6 @@ def publish_post(post):
 
     log.info("تم نشر المنشور: %s", post["title"])
 
-    # إرسال الاستطلاع بصورة مستقلة
     if post.get("poll_question") and post.get("poll_options"):
         try:
             telegram_request(
@@ -468,13 +473,14 @@ def main():
     os.makedirs(DATA_DIR, exist_ok=True)
 
     log.info("القناة: %s", CHANNEL_ID)
+    log.info("رابط القناة: %s", CHANNEL_URL)
+    log.info("مجموعة النقاشات: %s", DISCUSSION_GROUP_ID or "غير محددة")
     log.info("نموذج Groq: %s", GROQ_MODEL)
     log.info("التوقيت: %s", TIMEZONE)
 
     check_telegram()
     log.info("التاريخ الهجري: %s", get_hijri_date())
 
-    # منشور فوري عند التشغيل مرة واحدة يوميًا
     startup_key = now_local().strftime("%Y-%m-%d") + "_STARTUP"
 
     create_and_publish(
