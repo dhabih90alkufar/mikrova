@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""بوت ريحانة الإسلامية: اقتباسات موثقة من تراث، وشرح منفصل اختياري من Groq."""
-import os, re, json, time, html, hashlib, logging, random
+"""بوت ريحانة الإسلامية: نصوص موثقة من كتب تراث ووقفة تربوية منفصلة."""
+import os, re, json, time, html, hashlib, logging, random, unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from difflib import SequenceMatcher
@@ -28,6 +28,7 @@ PUBLISH_TIMES = {
     "21:00": {"name": "وقفة من كتب أهل العلم", "queries": ["محاسبة النفس", "حسن الخلق", "الآخرة والزهد"]},
 }
 
+# كل كتاب مع مؤلفه؛ جرى فصل كتابَي «الزهد» حتى لا يختلط المؤلفان.
 BOOK_RULES = [
     ("صيد الخاطر", ("صيد الخاطر",), ("الجوزي",)),
     ("تلبيس إبليس", ("تلبيس إبليس",), ("الجوزي",)),
@@ -43,8 +44,8 @@ BOOK_RULES = [
     ("رياض الصالحين", ("رياض الصالحين",), ("النووي",)),
     ("جامع العلوم والحكم", ("جامع العلوم والحكم",), ("ابن رجب",)),
     ("لطائف المعارف", ("لطائف المعارف",), ("ابن رجب",)),
-    ("الزهد", ("الزهد",), ("أحمد بن حنبل", "أحمد بن محمد")),
-    ("الزهد", ("الزهد",), ("ابن المبارك", "عبد الله بن المبارك")),
+    ("الزهد — الإمام أحمد", ("الزهد",), ("أحمد بن حنبل", "أحمد بن محمد")),
+    ("الزهد — ابن المبارك", ("الزهد",), ("ابن المبارك", "عبد الله بن المبارك")),
     ("حلية الأولياء", ("حلية الأولياء", "حلية الاولياء"), ("أبو نعيم",)),
     ("سير أعلام النبلاء", ("سير أعلام النبلاء", "سير اعلام النبلاء"), ("الذهبي",)),
     ("تنبيه الغافلين", ("تنبيه الغافلين",), ("السمرقندي", "أبو الليث")),
@@ -52,18 +53,29 @@ BOOK_RULES = [
     ("روضة العقلاء", ("روضة العقلاء",), ("ابن حبان",)),
     ("بهجة المجالس", ("بهجة المجالس",), ("ابن عبد البر",)),
 ]
-BOOK_SEARCH_NAMES = list(dict.fromkeys(rule[0] for rule in BOOK_RULES))
-FOOTER = ('<a href="https://t.me/b_water90au">•قناة رَيْحَانَةُ المَغْرِبِ الأَوْسَطِ•</a>'
-          '\n•صدقة جارية لأمي أم حمزة وعقيدة غ ـفر الله لها• 🖤')
+BOOK_SEARCH_NAMES = list(dict.fromkeys(rule[1][0] for rule in BOOK_RULES))
+FOOTER = (
+    '<a href="https://t.me/b_water90au">•قناة رَيْحَانَةُ المَغْرِبِ الأَوْسَطِ•</a>'
+    '\n•صدقة جارية لأمي أم حمزة وعقيدة غ ـفر الله لها• 🖤'
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("rayhana")
 session = requests.Session()
-session.headers.update({"User-Agent": "RayhanaIslamicMagazine/1.1", "Accept": "application/json"})
+session.headers.update({"User-Agent": "RayhanaIslamicMagazine/1.2", "Accept": "application/json"})
+PAGE_CACHE = {}
 
 
 def normalize_text(value):
     return re.sub(r"\s+", " ", value if isinstance(value, str) else "").strip()
+
+
+def normalize_arabic(value):
+    value = normalize_text(value)
+    value = "".join(ch for ch in unicodedata.normalize("NFKD", value) if not unicodedata.combining(ch))
+    value = value.replace("ـ", "")
+    value = re.sub(r"[إأآٱ]", "ا", value).replace("ى", "ي")
+    return value
 
 
 def parse_api_object(value, field_name="بيانات تراث"):
@@ -108,26 +120,31 @@ def strip_html(raw):
 
 
 def allowed_book(book_name, author_name):
-    b, a = normalize_text(book_name), normalize_text(author_name)
+    b, a = normalize_arabic(book_name), normalize_arabic(author_name)
+    if not b or not a:
+        return None
     for display, book_fragments, author_fragments in BOOK_RULES:
-        if any(x in b for x in book_fragments) and any(x in a for x in author_fragments):
+        if any(normalize_arabic(x) in b for x in book_fragments) and any(normalize_arabic(x) in a for x in author_fragments):
             return display
     return None
 
 
 def load_history():
+    empty = {"posted": [], "startup_date": "", "runs": []}
     try:
         with open(HISTORY_FILE, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             raise ValueError("صيغة سجل النشر غير صحيحة")
-        data.setdefault("posted", []); data.setdefault("startup_date", ""); data.setdefault("runs", [])
+        for key, default in empty.items():
+            if not isinstance(data.get(key), type(default)):
+                data[key] = default
         return data
     except FileNotFoundError:
-        return {"posted": [], "startup_date": "", "runs": []}
+        return empty
     except Exception:
         log.exception("تعذر قراءة سجل النشر")
-        return {"posted": [], "startup_date": "", "runs": []}
+        return empty
 
 
 def save_history(data):
@@ -150,19 +167,19 @@ def already_published(text, history):
         if item.get("hash") == digest:
             return True
         old = normalize_text(item.get("text", ""))
-        if old and SequenceMatcher(None, candidate, old).ratio() >= 0.88:
+        if old and SequenceMatcher(None, candidate, old).ratio() >= 0.90:
             return True
     return False
 
 
 def remember_post(candidate, history):
     history.setdefault("posted", []).append({
-        "hash": text_hash(candidate["text"]), "text": normalize_text(candidate["text"])[:1200],
+        "hash": text_hash(candidate["text"]), "text": normalize_text(candidate["text"])[:1800],
         "book": candidate["display_book"], "author": candidate["author"],
         "volume": candidate["volume"], "page": candidate["page"],
         "date": datetime.now(TIMEZONE).isoformat(),
     })
-    history["posted"] = history["posted"][-1500:]
+    history["posted"] = history["posted"][-2000:]
     save_history(history)
 
 
@@ -176,48 +193,74 @@ def search_turath(query):
 
 
 def fetch_full_page(book_id, page_id):
-    """يجلب الصفحة الكاملة؛ لا نعتمد على snip المختصر إذا تعذر جلبها."""
-    r = session.get(TURATH_PAGE_URL,
-                    params={"book_id": book_id, "pg": page_id, "ver": 3}, timeout=30)
+    key = (str(book_id), str(page_id))
+    if key in PAGE_CACHE:
+        return PAGE_CACHE[key]
+    r = session.get(TURATH_PAGE_URL, params={"book_id": book_id, "pg": page_id, "ver": 3}, timeout=30)
     r.raise_for_status()
     payload = parse_api_object(r.json(), "استجابة صفحة تراث")
-    meta = parse_api_object(payload.get("meta", {}), "meta الصفحة")
+    page_meta = parse_api_object(payload.get("meta", {}), "meta الصفحة")
     text = payload.get("text", "")
-    return meta, text if isinstance(text, str) else ""
+    result = (page_meta, text if isinstance(text, str) else "")
+    PAGE_CACHE[key] = result
+    return result
+
+
+def useful_passage(text):
+    """نقبل الفائدة القصيرة الواضحة؛ لا نشترط 180 حرفًا كما في النسخة السابقة."""
+    clean = normalize_text(text)
+    if len(clean) < 25 or len(clean.split()) < 4:
+        return False
+    if clean.count("...") >= 2 or clean.count("…") >= 2:
+        return False
+    if re.fullmatch(r"[\W\d_]+", clean):
+        return False
+    return True
 
 
 def candidate_from_row(raw_row):
     row = parse_api_object(raw_row, "عنصر نتيجة البحث")
     if not row:
         return None
-    meta = parse_api_object(row.get("meta", {}), "meta نتيجة البحث")
-    if not meta:
+    original_meta = parse_api_object(row.get("meta", {}), "meta نتيجة البحث")
+    if not original_meta:
         return None
-    book_id = api_string(row.get("book_id") or meta.get("book_id") or meta.get("id"))
-    page_id = api_string(meta.get("page_id"))
+
+    book_id = api_string(row.get("book_id") or original_meta.get("book_id") or original_meta.get("id"))
+    page_id = api_string(original_meta.get("page_id"))
     if not book_id or not page_id:
         return None
 
-    # نتائج البحث قد تحمل مقتطفًا قصيرًا؛ الصفحة الكاملة هي الأصل المعتمد.
+    # نتحقق أولًا من بيانات نتيجة البحث لتجنب جلب صفحات كتب غير مطلوبة.
+    book_name = api_string(original_meta.get("book_name"))
+    author_name = api_string(original_meta.get("author_name"))
+    display_book = allowed_book(book_name, author_name)
+    if not display_book:
+        return None
+
+    meta, raw_text = original_meta, ""
     try:
         page_meta, full_text = fetch_full_page(book_id, page_id)
-        if page_meta:
-            meta = page_meta
+        # لا نفقد بيانات الكتاب والمؤلف إن كانت استجابة الصفحة ناقصة.
+        meta = {**original_meta, **page_meta}
         raw_text = full_text
     except requests.RequestException as exc:
         log.debug("تعذر جلب الصفحة %s/%s: %s", book_id, page_id, exc)
-        raw_text = ""
 
-    book_name = normalize_text(api_string(meta.get("book_name") or ""))
-    author_name = normalize_text(api_string(meta.get("author_name") or ""))
-    display_book = allowed_book(book_name, author_name)
+    # لا نسمح لبيانات الصفحة بتغيير الكتاب/المؤلف إلى عنوان غير مطابق.
+    final_book = api_string(meta.get("book_name") or book_name)
+    final_author = api_string(meta.get("author_name") or author_name)
+    final_display = allowed_book(final_book, final_author)
+    if not final_display:
+        return None
+
     passage = strip_html(raw_text)
-    if not passage:
-        # لا نستخدم مقتطف البحث إلا إن كان نصًا كاملًا غير مبتور وطويلًا بما يكفي.
-        snippet = strip_html(api_string(row.get("text") or row.get("snip") or ""))
-        if len(snippet) >= 260 and not snippet.startswith("…") and not snippet.endswith("…"):
+    if not useful_passage(passage):
+        snippet = strip_html(api_string(row.get("text") or row.get("snip")))
+        # المقتطف يقبل فقط إذا كان مكتملًا ولا تظهر عليه علامة بتر.
+        if not any(mark in snippet for mark in ("…", "...")) and useful_passage(snippet):
             passage = snippet
-    if not display_book or len(passage) < 180:
+    if not useful_passage(passage):
         return None
 
     page = api_string(meta.get("page"))
@@ -225,80 +268,100 @@ def candidate_from_row(raw_row):
     if not page:
         return None
     return {
-        "text": passage[:3000], "book": book_name, "display_book": display_book,
-        "author": author_name, "volume": volume, "page": page,
+        "text": passage[:3500], "book": final_book, "display_book": final_display,
+        "author": final_author, "volume": volume, "page": page,
         "book_id": book_id, "page_id": page_id,
         "source_url": "https://app.turath.io/book/" + book_id,
     }
 
 
 def collect_candidates(topic):
-    # نمزج موضوعات اليوم بأسماء الكتب نفسها حتى لا يضيع البحث في نتائج عامة.
-    queries = list(topic.get("queries", []))
-    book_queries = random.sample(BOOK_SEARCH_NAMES, min(6, len(BOOK_SEARCH_NAMES)))
-    queries.extend(book_queries)
+    # نبحث باسم كل كتاب في القائمة، لا عينة عشوائية من ستة كتب فقط.
+    queries = list(dict.fromkeys(BOOK_SEARCH_NAMES + topic.get("queries", [])))
     random.shuffle(queries)
     candidates, seen_pages = [], set()
+    book_counts = {rule[0]: 0 for rule in BOOK_RULES}
     stats = {"rows": 0, "valid": 0, "rejected": 0, "errors": 0}
 
-    # لا نتوقف عند أول استعلام؛ فقد تكون نتائجه كلها مكررة.
     for query in queries:
         try:
             rows = search_turath(query)
             stats["rows"] += len(rows)
-            for raw_row in rows[:12]:
+            inspected = 0
+            for raw_row in rows:
+                if inspected >= 6:
+                    break
+                row = parse_api_object(raw_row, "عنصر نتيجة البحث")
+                meta = parse_api_object(row.get("meta", {}), "meta نتيجة البحث")
+                # لا نستهلك طلب صفحة إلا إذا كان الكتاب والمؤلف ضمن القائمة.
+                if not allowed_book(api_string(meta.get("book_name")), api_string(meta.get("author_name"))):
+                    continue
+                inspected += 1
                 try:
-                    item = candidate_from_row(raw_row)
+                    item = candidate_from_row(row)
                     if not item:
                         stats["rejected"] += 1
                         continue
-                    page_key = (item["book_id"], item["page_id"])
-                    if page_key in seen_pages:
+                    key = (item["book_id"], item["page_id"])
+                    if key in seen_pages:
                         continue
-                    seen_pages.add(page_key)
+                    seen_pages.add(key)
                     candidates.append(item)
+                    book_counts[item["display_book"]] = book_counts.get(item["display_book"], 0) + 1
                     stats["valid"] += 1
                 except (ValueError, TypeError, KeyError, requests.RequestException) as exc:
                     stats["errors"] += 1
                     log.warning("تعذر فحص نتيجة من (%s): %s", query, exc)
-            time.sleep(0.35)
+            time.sleep(0.20)
         except requests.RequestException as exc:
             stats["errors"] += 1
             log.warning("تعذر البحث في تراث عن (%s): %s", query, exc)
-        # سقف يحمي واجهة المكتبة ويمنع إطالة دورة النشر بلا داعٍ.
-        if len(candidates) >= 35:
-            break
+        # نكمل بقية أسماء الكتب حتى لا تحرم الكتب المتأخرة من فرصة البحث.
 
     log.info("حصيلة البحث: نتائج=%d، صالحة=%d، مستبعدة=%d، أخطاء=%d",
              stats["rows"], stats["valid"], stats["rejected"], stats["errors"])
+    for book, count in book_counts.items():
+        log.info("نتائج الكتاب [%s]: %d", book, count)
     return candidates
 
 
 def choose_passage(topic, history):
     candidates = collect_candidates(topic)
-    random.shuffle(candidates)
-    for candidate in candidates:
-        if not already_published(candidate["text"], history):
-            return candidate
-    log.warning("كل النصوص الصالحة التي عُثر عليها مكررة؛ عددها %d", len(candidates))
-    return None
+    available = [c for c in candidates if not already_published(c["text"], history)]
+    if not available:
+        log.warning("لم نعثر على نص جديد صالح؛ المرشحة=%d", len(candidates))
+        return None
+
+    # توازن حقيقي: نفضّل الكتب الأقل ظهورًا في سجل النشر، ثم نختار عشوائيًا بينها.
+    counts = {}
+    for item in history.get("posted", []):
+        if isinstance(item, dict):
+            name = item.get("book", "")
+            counts[name] = counts.get(name, 0) + 1
+    least_used = min(counts.get(c["display_book"], 0) for c in available)
+    pool = [c for c in available if counts.get(c["display_book"], 0) == least_used]
+    chosen = random.choice(pool)
+    log.info("اختيار متوازن: %s | مرات النشر السابقة: %d", chosen["display_book"], least_used)
+    return chosen
 
 
 def explain_passage(passage, book, author):
     if not GROQ_API_KEY:
         return ""
-    prompt = f"""اكتب وقفة تربوية موجزة من 45 إلى 75 كلمة حول النص التالي فقط.
+    prompt = f"""اكتب وقفة تربوية موجزة من 35 إلى 65 كلمة حول النص التالي فقط.
+قد يكون النص قصيرًا؛ استخرج فائدته دون تكلف أو تكرار.
 لا تنشئ آية أو حديثًا أو أثرًا، ولا تنسب أي عبارة للمؤلف، ولا تضف حكمًا شرعيًا.
+اجعل الشرح منفصلًا بوضوح عن الاقتباس الأصلي.
 النص من كتاب {book} للمؤلف {author}:
 {passage}"""
     try:
         r = requests.post("https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
             json={"model": GROQ_MODEL, "messages": [
-                {"role": "system", "content": "اشرح النص بأمانة ولا تختلق اقتباسات."},
-                {"role": "user", "content": prompt}], "temperature": 0.3, "max_tokens": 220}, timeout=45)
+                {"role": "system", "content": "اشرح النص بأمانة ووضوح. لا تختلق اقتباسات ولا تضف معلومات غير موجودة."},
+                {"role": "user", "content": prompt}], "temperature": 0.3, "max_tokens": 180}, timeout=45)
         r.raise_for_status()
-        return normalize_text(r.json()["choices"][0]["message"]["content"])[:900]
+        return normalize_text(r.json()["choices"][0]["message"]["content"])[:700]
     except Exception as exc:
         log.warning("تعذر توليد الوقفة؛ سينشر النص الأصلي دونها: %s", exc)
         return ""
@@ -316,7 +379,12 @@ def hijri_date_text():
 
 
 def build_message(candidate):
-    passage = html.escape(candidate["text"], quote=False)
+    # Telegram يسمح برسالة محدودة الطول؛ نقصّ الاقتباس عند حد كلمة مع إبقاء علامة الحذف.
+    original = candidate["text"]
+    if len(original) > 2350:
+        cut = original[:2350].rsplit(" ", 1)[0]
+        original = cut + " …"
+    passage = html.escape(original, quote=False)
     book = html.escape(candidate["display_book"], quote=False)
     author = html.escape(candidate["author"], quote=False)
     location = (f"الجزء {html.escape(candidate['volume'])}، " if candidate["volume"] else "") + f"الصفحة {html.escape(candidate['page'])}"
@@ -356,7 +424,7 @@ def send_daily_poll():
 def publish(topic_name, topic, history, is_last_post=False):
     candidate = choose_passage(topic, history)
     if not candidate:
-        log.warning("لم نعثر على نص مناسب غير مكرر لموضوع: %s", topic_name)
+        log.warning("لم نعثر على نص جديد مناسب لموضوع: %s", topic_name)
         return False
     send_message(build_message(candidate))
     remember_post(candidate, history)
@@ -379,7 +447,7 @@ def main():
     os.makedirs(DATA_DIR, exist_ok=True)
     history = load_history()
     log.info("بدأ بوت ريحانة. المنطقة الزمنية: %s", TIMEZONE)
-    log.info("مصدر النصوص: واجهة تراث العامة؛ البحث يشمل موضوعات اليوم وأسماء الكتب.")
+    log.info("مصدر النصوص: تراث؛ البحث يشمل جميع الكتب المعتمدة ثم موضوعات المنشور.")
 
     today = datetime.now(TIMEZONE).date().isoformat()
     if history.get("startup_date") != today:
