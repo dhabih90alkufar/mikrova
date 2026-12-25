@@ -211,74 +211,115 @@ def trim_passage(text, limit=950):
     return cut.strip()
 
 
+def parse_api_object(value, field_name="بيانات تراث"):
+    """يعيد القواميس كما هي، ويفك JSON النصي دون استخدام eval مطلقًا."""
+    if isinstance(value, dict):
+        return value
+    current = value
+    for _ in range(3):
+        if not isinstance(current, str):
+            break
+        current = current.strip()
+        if not current:
+            break
+        try:
+            current = json.loads(current)
+        except (json.JSONDecodeError, TypeError):
+            log.warning("تجاهل %s لأنها نص غير قابل للتحويل إلى JSON", field_name)
+            return {}
+        if isinstance(current, dict):
+            return current
+    if isinstance(current, dict):
+        return current
+    log.warning("تجاهل %s لأن نوعها %s وليس قاموسًا", field_name, type(current).__name__)
+    return {}
+
+
+def parse_api_list(value, field_name="قائمة نتائج تراث"):
+    """يدعم القائمة المباشرة أو القائمة المرسلة داخل نص JSON."""
+    if isinstance(value, list):
+        return value
+    current = value
+    for _ in range(3):
+        if not isinstance(current, str):
+            break
+        try:
+            current = json.loads(current.strip())
+        except (json.JSONDecodeError, TypeError):
+            log.warning("%s ليست قائمة JSON صالحة", field_name)
+            return []
+        if isinstance(current, list):
+            return current
+    if isinstance(current, list):
+        return current
+    log.warning("%s ليست قائمة؛ النوع المستلم: %s", field_name, type(current).__name__)
+    return []
+
+
+def api_string(value):
+    """يحوّل قيمة API إلى نص آمن دون تحويل القواميس إلى تمثيل مضلل."""
+    if isinstance(value, (str, int, float)):
+        return str(value).strip()
+    return ""
+
+
 def search_turath(query):
     params = {"q": query, "ver": 3}
-    response = session.get(
-        TURATH_SEARCH_URL,
-        params=params,
-        timeout=TURATH_TIMEOUT,
-    )
+    response = session.get(TURATH_SEARCH_URL, params=params, timeout=TURATH_TIMEOUT)
     response.raise_for_status()
-    payload = response.json()
-    rows = payload.get("data", [])
-    if not isinstance(rows, list):
-        return []
-    return rows
+    payload = parse_api_object(response.json(), "استجابة البحث")
+    return parse_api_list(payload.get("data", []), "نتائج البحث")
 
 
 def collect_candidates(topic):
     candidates = []
     queries = list(topic["queries"])
     random.shuffle(queries)
-
-    # بحث متدرج ومحدود لتجنب الضغط على الخدمة العامة.
     for query in queries:
         try:
             rows = search_turath(query)
-            for row in rows:
-                meta = row.get("meta") or {}
-                book_name = normalize_text(meta.get("book_name", ""))
-                author_name = normalize_text(meta.get("author_name", ""))
+            for raw_row in rows:
+                row = parse_api_object(raw_row, "عنصر نتيجة البحث")
+                if not row:
+                    continue
+                meta = parse_api_object(row.get("meta", {}), "meta في نتيجة تراث")
+                if not meta:
+                    continue
+                book_name = normalize_text(api_string(meta.get("book_name", "")))
+                author_name = normalize_text(api_string(meta.get("author_name", "")))
                 display_book = allowed_book(book_name, author_name)
                 raw_text = row.get("text") or row.get("snip") or ""
+                if not isinstance(raw_text, str):
+                    raw_text = api_string(raw_text)
                 passage = trim_passage(strip_html(raw_text))
-
                 if not display_book or len(passage) < 180:
                     continue
-
-                book_id = row.get("book_id")
-                page = meta.get("page")
-                volume = meta.get("vol")
+                book_id = api_string(row.get("book_id"))
+                page = api_string(meta.get("page"))
+                volume = api_string(meta.get("vol"))
+                page_id = api_string(meta.get("page_id"))
                 if not book_id or not page:
+                    log.debug("نتيجة مستبعدة لغياب book_id أو رقم الصفحة")
                     continue
-
                 candidates.append({
                     "text": passage,
                     "book": book_name,
                     "display_book": display_book,
                     "author": author_name,
-                    "volume": str(volume or "").strip(),
-                    "page": str(page).strip(),
-                    "book_id": str(book_id),
-                    "page_id": str(meta.get("page_id") or ""),
-                    "source_url": (
-                        "https://app.turath.io/book/" + str(book_id)
-                    ),
-                    "api_source": (
-                        "https://api.turath.io/page?book_id="
-                        + str(book_id) + "&pg="
-                        + str(meta.get("page_id") or page) + "&ver=3"
-                    ),
+                    "volume": volume,
+                    "page": page,
+                    "book_id": book_id,
+                    "page_id": page_id,
+                    "source_url": "https://app.turath.io/book/" + book_id,
+                    "api_source": "https://api.turath.io/page?book_id=" + book_id + "&pg=" + (page_id or page) + "&ver=3",
                 })
         except requests.RequestException as exc:
             log.warning("تعذر البحث في تراث عن (%s): %s", query, exc)
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, KeyError) as exc:
             log.warning("استجابة غير متوقعة من تراث (%s): %s", query, exc)
-
         if candidates:
             break
         time.sleep(1.2)
-
     return candidates
 
 
